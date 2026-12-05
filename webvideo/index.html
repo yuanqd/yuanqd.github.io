@@ -401,7 +401,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
     <div class="fxgrid" id="fxGrid"></div>
     <div class="row" style="margin-top:14px">
       <span class="lbl">时长</span>
-      <input type="range" id="xFxDur" min="2" max="25" step="1">
+      <input type="range" id="xFxDur" min="2" max="100" step="1">
       <span class="val" id="vFxDur"></span>
     </div>
     <div class="row">
@@ -706,7 +706,7 @@ function fxTimes(cfg){
 /* 速度换算：速度越大，单次时长越短 */
 function fxTiming(cfg){
   var speed = clamp(+cfg.speed || 1, 0.25, 4);
-  var base  = clamp(+cfg.duration || 0.8, 0.2, 2.5);
+  var base  = clamp(+cfg.duration || 0.8, 0.2, 10);
   return { dur: base / speed, dly: Math.max(0, +cfg.delay || 0), speed: speed, base: base };
 }
 
