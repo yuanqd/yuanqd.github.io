@@ -405,17 +405,25 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
       <span class="val" id="vFxDur"></span>
     </div>
     <div class="row">
+      <span class="lbl">速度</span>
+      <div class="seg-wrap" id="xFxSpeed"></div>
+    </div>
+    <div class="row">
+      <span class="lbl">次数</span>
+      <div class="seg-wrap" id="xFxTimes"></div>
+    </div>
+    <div class="row">
       <span class="lbl">延迟</span>
       <input type="range" id="xFxDelay" min="0" max="30" step="1">
       <span class="val" id="vFxDelay"></span>
     </div>
     <div class="row">
-      <span class="lbl">循环</span>
+      <span class="lbl">整段循环</span>
       <div class="switch" id="xFxLoop"></div>
-      <span class="hint" style="margin:0;flex:1">录制时建议开，随时能录到完整一轮</span>
+      <span class="hint" style="margin:0;flex:1">全部层播完再整体重来</span>
     </div>
     <button class="btn block" id="btnReplay" style="margin-top:12px">重播文字出场</button>
-    <p class="hint">四种文字层可各配不同出场方式，例如标题「上浮」、副标题延后 0.4s「淡入」，播放时按各自延迟依次出现。</p>
+    <p class="hint" id="fxSummary"></p>
   </div>
 
   <!-- 音乐 -->
@@ -492,7 +500,7 @@ function defaultTexts(){
       opacity:1,
       shadow:true,
       w:0, h:0,          // 0 = 自适应内容；>0 = 相对舞台的百分比
-      fx:{type: i===0?'up':'none', duration:0.8, delay: i*0.15}
+      fx:{type: i===0?'up':'none', duration:0.8, delay: i*0.15, times:1, speed:1}
     };
   });
 }
@@ -503,7 +511,7 @@ var state = {
   active:0,
   motion:{enabled:true, range:8, duration:24},
   audio:{name:'', volume:0.6},
-  fxLoop:true,
+  fxLoop:false,
   panelVisible:true
 };
 
@@ -679,87 +687,150 @@ var FX = {
   charUp: {label:'逐字上浮'}
 };
 var FX_ORDER = ['none','fade','up','down','left','right','zoom','blur','typing','charUp'];
+var FX_SPEEDS = [[0.5,'0.5×'],[1,'1×'],[1.5,'1.5×'],[2,'2×']];
+var FX_TIMES  = [[1,'1 次'],[2,'2 次'],[3,'3 次'],[-1,'无限']];
 var FX_EASE  = 'cubic-bezier(.22,.61,.36,1)';
 
 var fxTimers = [];
+var fxGen = 0;                 // 每次 playFx 自增，旧的回调据此自动作废
+
+/* 次数：-1 表示无限 */
+function fxTimes(cfg){
+  var n = +cfg.times;
+  if(!isFinite(n) || n === 0) n = 1;
+  if(n < 0) return -1;
+  n = Math.round(n);
+  return (n >= 1 && n <= 99) ? n : 1;
+}
+
+/* 速度换算：速度越大，单次时长越短 */
+function fxTiming(cfg){
+  var speed = clamp(+cfg.speed || 1, 0.25, 4);
+  var base  = clamp(+cfg.duration || 0.8, 0.2, 2.5);
+  return { dur: base / speed, dly: Math.max(0, +cfg.delay || 0), speed: speed, base: base };
+}
+
+/* 一轮之间的间隔，按单次时长比例给，短特效应更紧凑 */
+function fxGap(dur){ return Math.max(0.32, dur * 0.6); }
+
+function killAnims(node){
+  try{ node.getAnimations().forEach(function(a){ a.cancel(); }); }catch(e){}
+}
 
 function clearFx(){
+  fxGen++;
   for(var i=0;i<fxTimers.length;i++) clearTimeout(fxTimers[i]);
   fxTimers = [];
   layerEls.forEach(function(el){
     var tx = el.querySelector('.tx');
     if(!tx) return;
-    try{ tx.getAnimations().forEach(function(a){ a.cancel(); }); }catch(e){}
+    killAnims(tx);
     tx.style.opacity = ''; tx.style.transform = ''; tx.style.filter = '';
     tx.classList.remove('split');
     var chs = tx.querySelectorAll('.ch');
     for(var k=0;k<chs.length;k++){
       chs[k].style.opacity = '';
       chs[k].style.transform = '';
-      try{ chs[k].getAnimations().forEach(function(a){ a.cancel(); }); }catch(e2){}
+      killAnims(chs[k]);
     }
   });
 }
 
+/* 播放某一层的「一轮」，返回该轮时长信息 */
+function fxPassOnce(i, tm){
+  var t = state.texts[i], el = layerEls[i];
+  var cfg = t.fx || {};
+  var type = cfg.type || 'none';
+  if(type === 'none' || el.classList.contains('hidden')) return null;
+
+  var tx = el.querySelector('.tx');
+  if(!tx) return null;
+
+  // 重复播放前先归零，否则界面会停在上一轮的终态
+  killAnims(tx);
+  tx.style.opacity = ''; tx.style.transform = ''; tx.style.filter = '';
+
+  var dur = tm.dur, dly = tm.dly;
+
+  /* 打字机：逐字显现 */
+  if(type === 'typing'){
+    tx.classList.remove('split');
+    var chs = tx.querySelectorAll('.ch');
+    var n = chs.length;
+    if(!n) return null;
+    var step = dur*1000/n;
+    for(var k=0;k<n;k++){
+      chs[k].style.opacity = '0';
+      (function(node, idx){
+        fxTimers.push(setTimeout(function(){ node.style.opacity = '1'; }, dly*1000 + step*idx));
+      })(chs[k], k);
+    }
+    return { dur: dur, dly: dly };
+  }
+
+  /* 逐字上浮：每个字独立延迟 */
+  if(type === 'charUp'){
+    var chs2 = tx.querySelectorAll('.ch');
+    var n2 = chs2.length;
+    if(!n2) return null;
+    tx.classList.add('split');
+    var step2 = (dur*1000*0.45)/(n2 || 1);
+    for(var j=0;j<n2;j++){
+      killAnims(chs2[j]);
+      try{
+        chs2[j].animate(
+          [{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'translateY(0)'}],
+          {duration: dur*1000*0.55, delay: dly*1000 + step2*j, easing: FX_EASE, fill:'both'}
+        );
+      }catch(e){ chs2[j].style.opacity = '1'; }
+    }
+    return { dur: dur, dly: dly };
+  }
+
+  var def = FX[type];
+  if(!def || !def.kf){ tx.style.opacity = '1'; return null; }
+  if(typeof tx.animate !== 'function'){ tx.style.opacity = '1'; return null; }
+  try{
+    tx.animate(def.kf, {duration: dur*1000, delay: dly*1000, easing: FX_EASE, fill:'both'});
+  }catch(e){ tx.style.opacity = '1'; }
+  return { dur: dur, dly: dly };
+}
+
+/* 单层排程：播放一轮，按次数决定是否续下一轮 */
+function fxRunLayer(i, gen, pass, times, tm){
+  if(gen !== fxGen) return;
+  if(!fxPassOnce(i, tm)) return;
+  if(times === -1 || pass + 1 < times){
+    var wait = (tm.dur + fxGap(tm.dur)) * 1000;
+    fxTimers.push(setTimeout(function(){
+      fxRunLayer(i, gen, pass + 1, times, tm);
+    }, Math.round(wait)));
+  }
+}
+
 function playFx(){
-  clearFx();
-  var maxEnd = 0;
+  clearFx();                       // 内部已让旧 gen 作废
+  var gen = fxGen;
+  var seqEnd = 0;
 
-  state.texts.forEach(function(t,i){
+  state.texts.forEach(function(t, i){
     var el = layerEls[i];
-    if(el.classList.contains('hidden')) return;
-    var cfg  = t.fx || {};
-    var type = cfg.type || 'none';
-    if(type === 'none') return;
+    if(!el || el.classList.contains('hidden')) return;
+    var cfg = ensureFx(t);
+    if(cfg.type === 'none') return;
 
-    var dur = Math.max(0.1, +cfg.duration || 0.8);
-    var dly = Math.max(0, +cfg.delay || 0);
-    var tx  = el.querySelector('.tx');
-    maxEnd = Math.max(maxEnd, dly + dur);
+    var tm = fxTiming(cfg);
+    var times = fxTimes(cfg);
+    var one = tm.dur + fxGap(tm.dur);
+    var total = (times === -1) ? Infinity : (tm.dly + tm.dur + one * (times - 1));
+    if(total > seqEnd) seqEnd = total;
 
-    /* 打字机：逐字显现 */
-    if(type === 'typing'){
-      var chs = tx.querySelectorAll('.ch');
-      var n = chs.length;
-      if(!n) return;
-      var step = dur*1000/n;
-      for(var k=0;k<n;k++){
-        chs[k].style.opacity = '0';
-        (function(node, idx){
-          fxTimers.push(setTimeout(function(){ node.style.opacity = '1'; }, dly*1000 + step*idx));
-        })(chs[k], k);
-      }
-      return;
-    }
-
-    /* 逐字上浮：每个字独立延迟 */
-    if(type === 'charUp'){
-      var chs2 = tx.querySelectorAll('.ch');
-      var n2 = chs2.length;
-      if(!n2) return;
-      tx.classList.add('split');
-      var step2 = (dur*1000*0.45)/(n2 || 1);
-      for(var j=0;j<n2;j++){
-        try{
-          chs2[j].animate(
-            [{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'translateY(0)'}],
-            {duration: dur*1000*0.55, delay: dly*1000 + step2*j, easing: FX_EASE, fill:'both'}
-          );
-        }catch(e){ chs2[j].style.opacity = '1'; }
-      }
-      return;
-    }
-
-    var def = FX[type];
-    if(!def || !def.kf){ tx.style.opacity = '1'; return; }
-    if(typeof tx.animate !== 'function'){ tx.style.opacity = '1'; return; }
-    try{
-      tx.animate(def.kf, {duration: dur*1000, delay: dly*1000, easing: FX_EASE, fill:'both'});
-    }catch(e){ tx.style.opacity = '1'; }
+    fxRunLayer(i, gen, 0, times, tm);
   });
 
-  if(state.fxLoop && maxEnd > 0){
-    fxTimers.push(setTimeout(playFx, (maxEnd + 1.6)*1000));
+  // 整段循环：所有层都跑完（且没有无限层）才重来
+  if(state.fxLoop && seqEnd > 0 && isFinite(seqEnd)){
+    fxTimers.push(setTimeout(playFx, Math.round((seqEnd + 1.4) * 1000)));
   }
 }
 
@@ -887,11 +958,32 @@ function syncSize(){
 }
 
 function ensureFx(t){
-  if(!t.fx || typeof t.fx !== 'object') t.fx = {type:'none', duration:0.8, delay:0};
+  if(!t.fx || typeof t.fx !== 'object') t.fx = {type:'none', duration:0.8, delay:0, times:1, speed:1};
   if(!t.fx.type) t.fx.type = 'none';
   if(typeof t.fx.duration !== 'number') t.fx.duration = 0.8;
   if(typeof t.fx.delay !== 'number') t.fx.delay = 0;
+  if(typeof t.fx.times !== 'number') t.fx.times = 1;
+  if(typeof t.fx.speed !== 'number') t.fx.speed = 1;
   return t.fx;
+}
+
+/* 面板底部的一句话摘要，让「时长 × 速度」的关系不用自己算 */
+function fxSummaryText(fx){
+  if(!fx || fx.type === 'none') return '当前层未设置出场特效，文字直接显示。';
+  var tm = fxTiming(fx);
+  var times = fxTimes(fx);
+  var one = tm.dur + fxGap(tm.dur);
+  var label = (FX[fx.type] && FX[fx.type].label) || '无';
+  var s = label + ' · 单次 ' + tm.dur.toFixed(1) + 's';
+  if(tm.delay > 0) s += ' · 延迟 ' + tm.delay.toFixed(1) + 's';
+  if(times === -1){
+    s += ' · 无限重复（每 ' + one.toFixed(1) + 's 一轮）';
+  }else{
+    s += ' · 共 ' + times + ' 次';
+    if(times > 1) s += ' · 合计约 ' + (tm.dly + tm.dur + one*(times-1)).toFixed(1) + 's';
+  }
+  if(state.fxLoop) s += ' · 整段循环';
+  return s;
 }
 
 function syncFx(){
@@ -903,8 +995,21 @@ function syncFx(){
   }
   $('#xFxDur').value = Math.round(fx.duration*10);
   $('#vFxDur').textContent = fx.duration.toFixed(1) + 's';
+  markSeg('#xFxSpeed .seg', fx.speed);
+  markSeg('#xFxTimes .seg', fxTimes(fx));
   $('#xFxDelay').value = Math.round(fx.delay*10);
   $('#vFxDelay').textContent = fx.delay.toFixed(1) + 's';
+
+  // 未选特效时，速度/次数/延迟无意义，置灰避免误以为无效
+  var off = (type === 'none');
+  ['#xFxSpeed','#xFxTimes','#xFxDur','#xFxDelay'].forEach(function(sel){
+    var n = document.querySelector(sel);
+    if(!n) return;
+    n.style.opacity = off ? '.4' : '';
+    n.style.pointerEvents = off ? 'none' : '';
+  });
+
+  $('#fxSummary').textContent = fxSummaryText(fx);
   $('#xFxLoop').classList.toggle('on', !!state.fxLoop);
 }
 
@@ -965,6 +1070,13 @@ function syncAudio(){
   // 文字出场特效
   $('#fxGrid').innerHTML = FX_ORDER.map(function(k){
     return '<button class="fx" data-v="'+k+'">'+FX[k].label+'</button>';
+  }).join('');
+
+  $('#xFxSpeed').innerHTML = FX_SPEEDS.map(function(o){
+    return '<button class="seg" data-v="'+o[0]+'">'+o[1]+'</button>';
+  }).join('');
+  $('#xFxTimes').innerHTML = FX_TIMES.map(function(o){
+    return '<button class="seg" data-v="'+o[0]+'">'+o[1]+'</button>';
   }).join('');
 })();
 
@@ -1136,11 +1248,25 @@ $('#fxGrid').addEventListener('click', function(e){
 $('#xFxDur').addEventListener('input', function(e){
   ensureFx(cur()).duration = +e.target.value/10;
   $('#vFxDur').textContent = (+e.target.value/10).toFixed(1) + 's';
+  $('#fxSummary').textContent = fxSummaryText(ensureFx(cur()));
   persist();
+});
+// 松手才重播，拖动过程中不打断，避免闪
+$('#xFxDur').addEventListener('change', function(){ playFx(); });
+$('#xFxSpeed').addEventListener('click', function(e){
+  var b = e.target.closest('.seg'); if(!b) return;
+  ensureFx(cur()).speed = +b.dataset.v;
+  syncFx(); playFx(); persist();
+});
+$('#xFxTimes').addEventListener('click', function(e){
+  var b = e.target.closest('.seg'); if(!b) return;
+  ensureFx(cur()).times = +b.dataset.v;
+  syncFx(); playFx(); persist();
 });
 $('#xFxDelay').addEventListener('input', function(e){
   ensureFx(cur()).delay = +e.target.value/10;
   $('#vFxDelay').textContent = (+e.target.value/10).toFixed(1) + 's';
+  $('#fxSummary').textContent = fxSummaryText(ensureFx(cur()));
   persist();
 });
 $('#xFxLoop').addEventListener('click', function(){
@@ -1371,6 +1497,7 @@ document.addEventListener('visibilitychange', function(){
 function persist(){
   try{
     var data = {
+      v: 2,
       texts: state.texts.map(function(t){
         return {
           enabled:t.enabled, content:t.content, x:+t.x.toFixed(2), y:+t.y.toFixed(2),
@@ -1378,7 +1505,9 @@ function persist(){
           color:t.color, align:t.align, lineHeight:t.lineHeight,
           letterSpacing:t.letterSpacing, stroke:t.stroke, opacity:t.opacity, shadow:t.shadow,
           w:(+t.w||0), h:(+t.h||0),
-          fx:{ type:(t.fx&&t.fx.type)||'none', duration:(t.fx&&t.fx.duration)||0.8, delay:(t.fx&&t.fx.delay)||0 }
+          fx:{ type:(t.fx&&t.fx.type)||'none', duration:(t.fx&&t.fx.duration)||0.8, delay:(t.fx&&t.fx.delay)||0,
+               times:(t.fx&&typeof t.fx.times==='number')?t.fx.times:1,
+               speed:(t.fx&&typeof t.fx.speed==='number')?t.fx.speed:1 }
         };
       }),
       motion: state.motion,
@@ -1411,7 +1540,8 @@ function restore(){
       if(d.motion.range) state.motion.range = clamp(+d.motion.range, 2, 20);
       if(d.motion.duration) state.motion.duration = +d.motion.duration;
     }
-    if(d && typeof d.fxLoop === 'boolean') state.fxLoop = d.fxLoop;
+    // v2 起「整段循环」默认关闭；旧存档里的 true 是旧默认值，不是用户选择，忽略掉
+    if(d && d.v >= 2 && typeof d.fxLoop === 'boolean') state.fxLoop = d.fxLoop;
     if(d && typeof d.volume === 'number'){
       state.audio.volume = clamp(d.volume, 0, 1);
       audioEl.volume = state.audio.volume;
