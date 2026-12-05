@@ -55,15 +55,35 @@ button{font-family:inherit;color:inherit;background:none;border:0;padding:0;curs
 .tl{
   position:absolute;max-width:86%;white-space:pre-wrap;word-break:break-word;
   transform:translate(-50%,-50%);line-height:1.4;pointer-events:auto;
-  text-align:center;padding:2px 4px;
+  text-align:center;padding:6px 10px;border-radius:6px;
+  touch-action:none;-webkit-user-select:none;user-select:none;
 }
 .tl.hidden{display:none}
-body.editing .tl{outline:1px dashed transparent;outline-offset:7px}
-body.editing .tl.sel{outline-color:rgba(120,170,255,.8)}
-body.editing .tl:not(.sel){pointer-events:none}
-.tl.sel{cursor:grab}
+/* 动画层：承接入场特效的 transform，与定位层的 translate(-50%,-50%) 互不干扰 */
+.tx{display:block;white-space:inherit;will-change:transform,opacity}
+.txi{display:block;white-space:inherit}
+.ch{display:inline}
+.tx.split .ch{display:inline-block;will-change:transform,opacity}
+body.editing .tl{outline:1px dashed transparent;outline-offset:4px}
+body.editing .tl.sel{outline-color:rgba(120,170,255,.85);background:rgba(79,140,255,.07);cursor:grab}
 .tl.dragging{cursor:grabbing}
-body.preview .tl{pointer-events:none;outline:none!important}
+.tl.dragging{background:rgba(79,140,255,.14)}
+/* 固定高度：在 .tx 内部居中并裁剪，避免 .tl 上的 overflow 把尺寸手柄裁掉 */
+.tl.h-fix{height:var(--h)}
+.tl.h-fix .tx{height:100%;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+/* 尺寸手柄 */
+.hnd{
+  position:absolute;right:-11px;bottom:-11px;width:24px;height:24px;
+  border-radius:7px;background:var(--accent);border:2px solid #fff;
+  box-shadow:0 2px 8px rgba(0,0,0,.45);display:none;touch-action:none;
+}
+.hnd::after{
+  content:'';position:absolute;right:4px;bottom:4px;width:6px;height:6px;
+  border-right:2px solid #fff;border-bottom:2px solid #fff;opacity:.9;
+}
+body.editing .tl.sel .hnd{display:block}
+body.preview .tl{pointer-events:none;outline:none!important;background:none!important}
+body.preview .hnd{display:none!important}
 
 /* ===== 4. 预览唤出热区 ===== */
 #hotzone{
@@ -130,6 +150,8 @@ body.preview #hotzone{display:flex}
 .row:last-child{margin-bottom:0}
 .lbl{font-size:12px;color:var(--dim);flex:0 0 52px}
 .val{font-size:11px;color:#6f7688;flex:0 0 42px;text-align:right;font-variant-numeric:tabular-nums}
+button.val{flex:0 0 42px;padding:2px 0;font-size:11px;color:#7f88a0}
+button.val.on{color:var(--accent);font-weight:600}
 
 .btn{
   display:flex;align-items:center;justify-content:center;gap:6px;
@@ -202,6 +224,15 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 }
 .g9::after{content:'';width:9px;height:9px;border-radius:2px;background:rgba(255,255,255,.32)}
 .g9:active{background:var(--accent-dim)}
+
+/* 特效选择网格 */
+.fxgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.fx{
+  height:38px;border-radius:9px;font-size:12.5px;color:#a8adc0;
+  background:rgba(255,255,255,.05);border:1px solid transparent;
+}
+.fx.on{background:var(--accent-dim);color:#8fb6ff;border-color:rgba(79,140,255,.45);font-weight:600}
+.divider{height:1px;background:var(--line);margin:18px 0 16px}
 
 .filebar{
   display:flex;align-items:center;gap:10px;margin-top:12px;
@@ -305,7 +336,20 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
       <div class="seg-wrap" id="fAlign"></div>
     </div>
 
+    <div class="sect-t">文字框尺寸</div>
     <div class="row">
+      <span class="lbl">宽度</span>
+      <input type="range" id="fW" min="8" max="100" step="1">
+      <button class="val" id="vW">自动</button>
+    </div>
+    <div class="row">
+      <span class="lbl">高度</span>
+      <input type="range" id="fH" min="4" max="100" step="1">
+      <button class="val" id="vH">自动</button>
+    </div>
+    <p class="hint">点「自动」恢复跟随文字长度。固定宽度可控制换行位置，固定高度超出部分会被裁掉；画面中拖动文字框右下角的蓝色方块也能直接拉伸。</p>
+
+    <div class="row" style="margin-top:14px">
       <span class="lbl">行距</span>
       <input type="range" id="fLine" min="100" max="220" step="5">
       <span class="val" id="vLine"></span>
@@ -350,6 +394,28 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
     </div>
     <p class="hint">动效为左右往复（左 → 右 → 左），一轮即为一个完整周期。幅度越大画面移动越明显，但图片会被放得更大、裁切更多。</p>
     <p class="hint warn">若文字贴近画面左右边缘，极限位置可能略微出画。建议文字保持在中间 80% 区域内。</p>
+
+    <div class="divider"></div>
+
+    <div class="sect-t">文字出场（作用于当前层）</div>
+    <div class="fxgrid" id="fxGrid"></div>
+    <div class="row" style="margin-top:14px">
+      <span class="lbl">时长</span>
+      <input type="range" id="xFxDur" min="2" max="25" step="1">
+      <span class="val" id="vFxDur"></span>
+    </div>
+    <div class="row">
+      <span class="lbl">延迟</span>
+      <input type="range" id="xFxDelay" min="0" max="30" step="1">
+      <span class="val" id="vFxDelay"></span>
+    </div>
+    <div class="row">
+      <span class="lbl">循环</span>
+      <div class="switch" id="xFxLoop"></div>
+      <span class="hint" style="margin:0;flex:1">录制时建议开，随时能录到完整一轮</span>
+    </div>
+    <button class="btn block" id="btnReplay" style="margin-top:12px">重播文字出场</button>
+    <p class="hint">四种文字层可各配不同出场方式，例如标题「上浮」、副标题延后 0.4s「淡入」，播放时按各自延迟依次出现。</p>
   </div>
 
   <!-- 音乐 -->
@@ -424,7 +490,9 @@ function defaultTexts(){
       letterSpacing:0,
       stroke:0,
       opacity:1,
-      shadow:true
+      shadow:true,
+      w:0, h:0,          // 0 = 自适应内容；>0 = 相对舞台的百分比
+      fx:{type: i===0?'up':'none', duration:0.8, delay: i*0.15}
     };
   });
 }
@@ -435,6 +503,7 @@ var state = {
   active:0,
   motion:{enabled:true, range:8, duration:24},
   audio:{name:'', volume:0.6},
+  fxLoop:true,
   panelVisible:true
 };
 
@@ -446,6 +515,15 @@ var layerEls = [];
     var d = document.createElement('div');
     d.className='tl';
     d.dataset.i = i;
+    var tx = document.createElement('div');
+    tx.className = 'tx';
+    var txi = document.createElement('div');
+    txi.className = 'txi';
+    tx.appendChild(txi);
+    d.appendChild(tx);
+    var hnd = document.createElement('div');
+    hnd.className = 'hnd';
+    d.appendChild(hnd);
     textsEl.appendChild(d);
     layerEls.push(d);
   }
@@ -480,12 +558,36 @@ function buildShadow(t, sc){
   return out.length ? out.join(',') : 'none';
 }
 
-function applyLayer(i){
-  var t = state.texts[i], el = layerEls[i];
+/* 按字素切分，保证 emoji 与组合字符不被拆坏 */
+function segment(text){
+  if(!text) return [];
+  if(typeof Intl !== 'undefined' && Intl.Segmenter){
+    try{
+      var seg = new Intl.Segmenter('zh',{granularity:'grapheme'});
+      return Array.from(seg.segment(text), function(s){ return s.segment; });
+    }catch(e){}
+  }
+  return Array.from(text);
+}
+
+function renderContent(i){
+  var t = state.texts[i], el = layerEls[i], txi = el.querySelector('.txi');
   var empty = !t.content || !t.content.trim() || !t.enabled;
   el.classList.toggle('hidden', empty);
-  el.textContent = t.content || '';
+  var sig = (t.enabled?'1':'0') + '|' + (t.content||'');
+  if(el.dataset.sig === sig) return;     // 内容没变就不动 DOM，避免打断正在播的特效
+  el.dataset.sig = sig;
+  txi.innerHTML = '';
+  segment(t.content).forEach(function(ch){
+    var s = document.createElement('span');
+    s.className = 'ch';
+    s.textContent = ch;
+    txi.appendChild(s);
+  });
+}
 
+function renderStyle(i){
+  var t = state.texts[i], el = layerEls[i];
   var sc = stageScale();
   el.style.left = t.x + '%';
   el.style.top  = t.y + '%';
@@ -498,20 +600,33 @@ function applyLayer(i){
   el.style.letterSpacing = (t.letterSpacing * sc).toFixed(2) + 'px';
   el.style.opacity = String(t.opacity);
   el.style.textShadow = buildShadow(t, sc);
+
+  // 尺寸：0 表示自适应内容，>0 表示相对舞台的百分比
+  if(t.w > 0){
+    el.style.width = t.w + '%';
+    el.style.maxWidth = 'none';
+  }else{
+    el.style.width = '';
+    el.style.maxWidth = '';
+  }
+  if(t.h > 0){
+    el.classList.add('h-fix');
+    el.style.setProperty('--h', t.h + '%');
+  }else{
+    el.classList.remove('h-fix');
+    el.style.removeProperty('--h');
+  }
+
   el.classList.toggle('sel', i === state.active);
 }
 
+function applyLayer(i){ renderContent(i); renderStyle(i); }
+
+/* 只约束中心点，允许文字部分溢出画面 —— 保证拖得动、放得开 */
 function clampPos(i){
   var t = state.texts[i], el = layerEls[i];
-  if(el.classList.contains('hidden')) return;
-  var r = stage.getBoundingClientRect();
-  if(!r.width || !r.height) return;
-  var halfW = (el.offsetWidth/2)/r.width*100;
-  var halfH = (el.offsetHeight/2)/r.height*100;
-  var loX = halfW + 2, hiX = 100 - halfW - 2;
-  var loY = halfH + 2, hiY = 100 - halfH - 2;
-  t.x = (loX < hiX) ? clamp(t.x, loX, hiX) : 50;
-  t.y = (loY < hiY) ? clamp(t.y, loY, hiY) : 50;
+  t.x = clamp(isNaN(+t.x) ? 50 : +t.x, 2, 98);
+  t.y = clamp(isNaN(+t.y) ? 50 : +t.y, 2, 98);
   el.style.left = t.x + '%';
   el.style.top  = t.y + '%';
 }
@@ -547,6 +662,104 @@ function startPan(){
     );
   }catch(e){
     bgImg.style.transform = 'translateX(' + (-50-sh) + '%)';
+  }
+}
+
+/* ========== 文字出场特效 ========== */
+var FX = {
+  none  : {label:'无'},
+  fade  : {label:'淡入',   kf:[{opacity:0},{opacity:1}]},
+  up    : {label:'上浮',   kf:[{opacity:0,transform:'translateY(30px)'},{opacity:1,transform:'translateY(0)'}]},
+  down  : {label:'下滑',   kf:[{opacity:0,transform:'translateY(-30px)'},{opacity:1,transform:'translateY(0)'}]},
+  left  : {label:'左入',   kf:[{opacity:0,transform:'translateX(-44px)'},{opacity:1,transform:'translateX(0)'}]},
+  right : {label:'右入',   kf:[{opacity:0,transform:'translateX(44px)'},{opacity:1,transform:'translateX(0)'}]},
+  zoom  : {label:'放大',   kf:[{opacity:0,transform:'scale(.8)'},{opacity:1,transform:'scale(1)'}]},
+  blur  : {label:'聚焦',   kf:[{opacity:0,filter:'blur(14px)'},{opacity:1,filter:'blur(0px)'}]},
+  typing: {label:'打字机'},
+  charUp: {label:'逐字上浮'}
+};
+var FX_ORDER = ['none','fade','up','down','left','right','zoom','blur','typing','charUp'];
+var FX_EASE  = 'cubic-bezier(.22,.61,.36,1)';
+
+var fxTimers = [];
+
+function clearFx(){
+  for(var i=0;i<fxTimers.length;i++) clearTimeout(fxTimers[i]);
+  fxTimers = [];
+  layerEls.forEach(function(el){
+    var tx = el.querySelector('.tx');
+    if(!tx) return;
+    try{ tx.getAnimations().forEach(function(a){ a.cancel(); }); }catch(e){}
+    tx.style.opacity = ''; tx.style.transform = ''; tx.style.filter = '';
+    tx.classList.remove('split');
+    var chs = tx.querySelectorAll('.ch');
+    for(var k=0;k<chs.length;k++){
+      chs[k].style.opacity = '';
+      chs[k].style.transform = '';
+      try{ chs[k].getAnimations().forEach(function(a){ a.cancel(); }); }catch(e2){}
+    }
+  });
+}
+
+function playFx(){
+  clearFx();
+  var maxEnd = 0;
+
+  state.texts.forEach(function(t,i){
+    var el = layerEls[i];
+    if(el.classList.contains('hidden')) return;
+    var cfg  = t.fx || {};
+    var type = cfg.type || 'none';
+    if(type === 'none') return;
+
+    var dur = Math.max(0.1, +cfg.duration || 0.8);
+    var dly = Math.max(0, +cfg.delay || 0);
+    var tx  = el.querySelector('.tx');
+    maxEnd = Math.max(maxEnd, dly + dur);
+
+    /* 打字机：逐字显现 */
+    if(type === 'typing'){
+      var chs = tx.querySelectorAll('.ch');
+      var n = chs.length;
+      if(!n) return;
+      var step = dur*1000/n;
+      for(var k=0;k<n;k++){
+        chs[k].style.opacity = '0';
+        (function(node, idx){
+          fxTimers.push(setTimeout(function(){ node.style.opacity = '1'; }, dly*1000 + step*idx));
+        })(chs[k], k);
+      }
+      return;
+    }
+
+    /* 逐字上浮：每个字独立延迟 */
+    if(type === 'charUp'){
+      var chs2 = tx.querySelectorAll('.ch');
+      var n2 = chs2.length;
+      if(!n2) return;
+      tx.classList.add('split');
+      var step2 = (dur*1000*0.45)/(n2 || 1);
+      for(var j=0;j<n2;j++){
+        try{
+          chs2[j].animate(
+            [{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'translateY(0)'}],
+            {duration: dur*1000*0.55, delay: dly*1000 + step2*j, easing: FX_EASE, fill:'both'}
+          );
+        }catch(e){ chs2[j].style.opacity = '1'; }
+      }
+      return;
+    }
+
+    var def = FX[type];
+    if(!def || !def.kf){ tx.style.opacity = '1'; return; }
+    if(typeof tx.animate !== 'function'){ tx.style.opacity = '1'; return; }
+    try{
+      tx.animate(def.kf, {duration: dur*1000, delay: dly*1000, easing: FX_EASE, fill:'both'});
+    }catch(e){ tx.style.opacity = '1'; }
+  });
+
+  if(state.fxLoop && maxEnd > 0){
+    fxTimers.push(setTimeout(playFx, (maxEnd + 1.6)*1000));
   }
 }
 
@@ -654,6 +867,45 @@ function syncForm(){
   $('#fOpacity').value = Math.round(t.opacity*100);
   $('#vOpacity').textContent = Math.round(t.opacity*100) + '%';
   $('#fShadow').classList.toggle('on', !!t.shadow);
+  syncFx();
+  syncSize();
+}
+
+function syncSize(){
+  var t = cur(), el = layerEls[state.active];
+  var r = stage.getBoundingClientRect();
+  var wPct = (t.w > 0) ? t.w : ((el.offsetWidth && r.width) ? el.offsetWidth/r.width*100 : 86);
+  var hPct = (t.h > 0) ? t.h : ((el.offsetHeight && r.height) ? el.offsetHeight/r.height*100 : 10);
+
+  $('#fW').value = Math.round(clamp(wPct, 8, 100));
+  $('#vW').textContent = t.w > 0 ? Math.round(t.w) + '%' : '自动';
+  $('#vW').classList.toggle('on', t.w > 0);
+
+  $('#fH').value = Math.round(clamp(hPct, 4, 100));
+  $('#vH').textContent = t.h > 0 ? Math.round(t.h) + '%' : '自动';
+  $('#vH').classList.toggle('on', t.h > 0);
+}
+
+function ensureFx(t){
+  if(!t.fx || typeof t.fx !== 'object') t.fx = {type:'none', duration:0.8, delay:0};
+  if(!t.fx.type) t.fx.type = 'none';
+  if(typeof t.fx.duration !== 'number') t.fx.duration = 0.8;
+  if(typeof t.fx.delay !== 'number') t.fx.delay = 0;
+  return t.fx;
+}
+
+function syncFx(){
+  var fx = ensureFx(cur());
+  var type = fx.type;
+  var nodes = document.querySelectorAll('#fxGrid .fx');
+  for(var i=0;i<nodes.length;i++){
+    nodes[i].classList.toggle('on', nodes[i].dataset.v === type);
+  }
+  $('#xFxDur').value = Math.round(fx.duration*10);
+  $('#vFxDur').textContent = fx.duration.toFixed(1) + 's';
+  $('#xFxDelay').value = Math.round(fx.delay*10);
+  $('#vFxDelay').textContent = fx.delay.toFixed(1) + 's';
+  $('#xFxLoop').classList.toggle('on', !!state.fxLoop);
 }
 
 function syncMotion(){
@@ -708,6 +960,11 @@ function syncAudio(){
   var cells = [[3,3],[50,3],[97,3],[3,50],[50,50],[97,50],[3,97],[50,97],[97,97]];
   $('#grid9').innerHTML = cells.map(function(c){
     return '<button class="g9" data-x="'+c[0]+'" data-y="'+c[1]+'"></button>';
+  }).join('');
+
+  // 文字出场特效
+  $('#fxGrid').innerHTML = FX_ORDER.map(function(k){
+    return '<button class="fx" data-v="'+k+'">'+FX[k].label+'</button>';
   }).join('');
 })();
 
@@ -823,6 +1080,34 @@ function bindStyle(){
     cur().shadow = !cur().shadow;
     applyLayer(state.active); syncForm(); persist();
   });
+
+  /* 文字框尺寸 */
+  $('#fW').addEventListener('input', function(e){
+    cur().w = +e.target.value;
+    renderStyle(state.active);
+    $('#vW').textContent = e.target.value + '%';
+    $('#vW').classList.add('on');
+    persist();
+  });
+  $('#vW').addEventListener('click', function(){
+    cur().w = 0;
+    renderStyle(state.active);
+    syncSize();
+    persist();
+  });
+  $('#fH').addEventListener('input', function(e){
+    cur().h = +e.target.value;
+    renderStyle(state.active);
+    $('#vH').textContent = e.target.value + '%';
+    $('#vH').classList.add('on');
+    persist();
+  });
+  $('#vH').addEventListener('click', function(){
+    cur().h = 0;
+    renderStyle(state.active);
+    syncSize();
+    persist();
+  });
 }
 bindStyle();
 
@@ -840,6 +1125,31 @@ $('#mSpeed').addEventListener('click', function(e){
   var b = e.target.closest('.seg'); if(!b) return;
   state.motion.duration = +b.dataset.d;
   syncMotion(); startPan(); persist();
+});
+
+/* ========== 事件：文字出场特效 ========== */
+$('#fxGrid').addEventListener('click', function(e){
+  var b = e.target.closest('.fx'); if(!b) return;
+  ensureFx(cur()).type = b.dataset.v;
+  syncFx(); playFx(); persist();
+});
+$('#xFxDur').addEventListener('input', function(e){
+  ensureFx(cur()).duration = +e.target.value/10;
+  $('#vFxDur').textContent = (+e.target.value/10).toFixed(1) + 's';
+  persist();
+});
+$('#xFxDelay').addEventListener('input', function(e){
+  ensureFx(cur()).delay = +e.target.value/10;
+  $('#vFxDelay').textContent = (+e.target.value/10).toFixed(1) + 's';
+  persist();
+});
+$('#xFxLoop').addEventListener('click', function(){
+  state.fxLoop = !state.fxLoop;
+  syncFx(); playFx(); persist();
+});
+$('#btnReplay').addEventListener('click', function(){
+  playFx();
+  toast('已重播文字出场');
 });
 
 /* ========== 事件：音频 ========== */
@@ -882,51 +1192,127 @@ var drag = null;
 
 function onDown(e){
   if(!editing()) return;
+  if(e.button !== undefined && e.button !== 0) return;
   var el = e.currentTarget;
-  var i = +el.dataset.i;
+  var i  = +el.dataset.i;
   if(el.classList.contains('hidden')) return;
 
-  if(state.active !== i){ setActive(i); }
-  e.preventDefault();
+  if(state.active !== i) setActive(i);
 
   var r = stage.getBoundingClientRect();
-  drag = { i:i, r:r, startX:e.clientX, startY:e.clientY, ox:state.texts[i].x, oy:state.texts[i].y };
+  drag = {
+    i:i, el:el, r:r,
+    sx:e.clientX, sy:e.clientY,
+    ox:state.texts[i].x, oy:state.texts[i].y
+  };
   el.classList.add('dragging');
-  el.setPointerCapture && el.setPointerCapture(e.pointerId);
+  if(e.cancelable) e.preventDefault();
+
+  // 挂到 document 的捕获阶段，指针移出元素也不丢事件
+  document.addEventListener('pointermove', onMove, true);
+  document.addEventListener('pointerup', onUp, true);
+  document.addEventListener('pointercancel', onUp, true);
 }
 
 function onMove(e){
   if(!drag) return;
-  e.preventDefault();
-  var dx = (e.clientX - drag.startX)/drag.r.width*100;
-  var dy = (e.clientY - drag.startY)/drag.r.height*100;
-  var t = state.texts[drag.i];
+  if(e.cancelable) e.preventDefault();
+  var r = drag.r;
+  if(!r || !r.width || !r.height) return;
+
+  var dx = (e.clientX - drag.sx)/r.width*100;
+  var dy = (e.clientY - drag.sy)/r.height*100;
+  var t  = state.texts[drag.i];
   t.x = drag.ox + dx;
   t.y = drag.oy + dy;
-  applyLayer(drag.i);
-  clampPos(drag.i);
 
-  // 拖到面板上方区域时，面板临时下压，露出更多画布
+  // 拖动过程只写定位，不做边界收敛、不重渲染 —— 保证完全跟手
+  drag.el.style.left = t.x + '%';
+  drag.el.style.top  = t.y + '%';
+
   if(state.panelVisible){
-    var needPeek = e.clientY > window.innerHeight * 0.55;
-    panel.classList.toggle('peek', needPeek);
+    panel.classList.toggle('peek', e.clientY > window.innerHeight*0.58);
   }
 }
 
 function onUp(){
   if(!drag) return;
-  layerEls[drag.i].classList.remove('dragging');
-  panel.classList.remove('peek');
+  var d = drag;
   drag = null;
+  d.el.classList.remove('dragging');
+  panel.classList.remove('peek');
+  document.removeEventListener('pointermove', onMove, true);
+  document.removeEventListener('pointerup', onUp, true);
+  document.removeEventListener('pointercancel', onUp, true);
+  clampPos(d.i);   // 松手时才收敛，避免拖到边缘被"卡住"
+  persist();
+}
+
+/* ========== 文字框尺寸手柄 ========== */
+var rs = null;
+
+function onHndDown(e){
+  if(!editing()) return;
+  e.stopPropagation();               // 不要触发整层拖动
+  if(e.cancelable) e.preventDefault();
+
+  var host = e.currentTarget.closest('.tl');
+  if(!host) return;
+  var i = +host.dataset.i;
+  var el = layerEls[i];
+  if(el.classList.contains('hidden')) return;
+  if(state.active !== i) setActive(i);
+
+  var r = stage.getBoundingClientRect();
+  if(!r.width || !r.height) return;
+  var t = state.texts[i];
+  rs = {
+    i:i, r:r,
+    sx:e.clientX, sy:e.clientY,
+    ow: t.w > 0 ? t.w : (el.offsetWidth  / r.width  * 100),
+    oh: t.h > 0 ? t.h : (el.offsetHeight / r.height * 100),
+    ox:t.x, oy:t.y
+  };
+  document.addEventListener('pointermove', onHndMove, true);
+  document.addEventListener('pointerup', onHndUp, true);
+  document.addEventListener('pointercancel', onHndUp, true);
+}
+
+function onHndMove(e){
+  if(!rs) return;
+  if(e.cancelable) e.preventDefault();
+
+  var t  = state.texts[rs.i];
+  var dW = (e.clientX - rs.sx)/rs.r.width*100;
+  var dH = (e.clientY - rs.sy)/rs.r.height*100;
+  var w2 = clamp(rs.ow + dW, 8, 100);
+  var h2 = clamp(rs.oh + dH, 4, 100);
+
+  t.w = +w2.toFixed(2);
+  t.h = +h2.toFixed(2);
+  // 左上角为锚点：尺寸变化后中心点反向补偿一半，避免框整体漂移
+  t.x = rs.ox + (w2 - rs.ow)/2;
+  t.y = rs.oy + (h2 - rs.oh)/2;
+  renderStyle(rs.i);
+}
+
+function onHndUp(){
+  if(!rs) return;
+  var i = rs.i;
+  rs = null;
+  document.removeEventListener('pointermove', onHndMove, true);
+  document.removeEventListener('pointerup', onHndUp, true);
+  document.removeEventListener('pointercancel', onHndUp, true);
+  clampPos(i);
+  syncForm();
   persist();
 }
 
 layerEls.forEach(function(el){
   el.addEventListener('pointerdown', onDown);
+  var h = el.querySelector('.hnd');
+  if(h) h.addEventListener('pointerdown', onHndDown);
 });
-window.addEventListener('pointermove', onMove, {passive:false});
-window.addEventListener('pointerup', onUp);
-window.addEventListener('pointercancel', onUp);
 
 /* ========== 预览态 ========== */
 function enterPreview(){
@@ -939,6 +1325,7 @@ function enterPreview(){
   if($('#tContent')) $('#tContent').blur();
   // 直接摘掉选中框，不依赖 CSS 优先级，保证录屏画面干净
   for(var k=0;k<4;k++) layerEls[k].classList.remove('sel');
+  playFx();
   requestFull();
   requestWakeLock();
 }
@@ -989,10 +1376,13 @@ function persist(){
           enabled:t.enabled, content:t.content, x:+t.x.toFixed(2), y:+t.y.toFixed(2),
           fontFamily:t.fontFamily, fontSize:t.fontSize, fontWeight:t.fontWeight,
           color:t.color, align:t.align, lineHeight:t.lineHeight,
-          letterSpacing:t.letterSpacing, stroke:t.stroke, opacity:t.opacity, shadow:t.shadow
+          letterSpacing:t.letterSpacing, stroke:t.stroke, opacity:t.opacity, shadow:t.shadow,
+          w:(+t.w||0), h:(+t.h||0),
+          fx:{ type:(t.fx&&t.fx.type)||'none', duration:(t.fx&&t.fx.duration)||0.8, delay:(t.fx&&t.fx.delay)||0 }
         };
       }),
       motion: state.motion,
+      fxLoop: state.fxLoop,
       volume: state.audio.volume
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -1021,11 +1411,13 @@ function restore(){
       if(d.motion.range) state.motion.range = clamp(+d.motion.range, 2, 20);
       if(d.motion.duration) state.motion.duration = +d.motion.duration;
     }
+    if(d && typeof d.fxLoop === 'boolean') state.fxLoop = d.fxLoop;
     if(d && typeof d.volume === 'number'){
       state.audio.volume = clamp(d.volume, 0, 1);
       audioEl.volume = state.audio.volume;
     }
   }catch(e){}
+  state.texts.forEach(ensureFx);
 }
 
 /* ========== 尺寸变化 ========== */
@@ -1058,12 +1450,14 @@ renderAll();
 syncForm();
 syncMotion();
 syncAudio();
+syncFx();
 layerBar.style.display = 'flex';
 
-// 首帧后重排一次，确保字体度量已就绪
+// 首帧后重排一次，确保字体度量已就绪，再播入场特效
 requestAnimationFrame(function(){
   renderAll();
   if(state.motion.enabled && state.image.url) startPan();
+  playFx();
 });
 
 // 日志接管（真机调试用）
